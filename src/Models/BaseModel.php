@@ -6,7 +6,7 @@ namespace Models;
 use PDO;
 use PDOException;
 
-abstract class BaseModel
+abstract class BaseModel implements \DatabaseWrapper
 {
     protected PDO $connection;
     protected string $table;
@@ -19,37 +19,43 @@ abstract class BaseModel
 
     abstract protected function initTable(): void;
 
-    public function insert(array $data): array
+    public function insert(array $tableColumns, array $values): array
     {
+        if (count($tableColumns) !== count($values)) {
+            throw new \InvalidArgumentException('Columns and values count must match');
+        }
+
+        $columnsStr = implode(', ', $tableColumns);
+        $placeholders = ':' . implode(', :', $tableColumns);
+
+        $sql = "INSERT INTO {$this->table} ($columnsStr) VALUES ($placeholders)";
+        $stmt = $this->connection->prepare($sql);
+
         try {
-            $columns = array_keys($data);
-            $columnsStr = implode(', ', $columns);
-            $placeholders = ':' . implode(', :', $columns);
-            
-            $sql = "INSERT INTO {$this->table} ($columnsStr) VALUES ($placeholders)";
-            $stmt = $this->connection->prepare($sql);
-            $stmt->execute($data);
-            
-            $lastId = $this->connection->lastInsertId();
-            return $this->find((int)$lastId);
+            $stmt->execute(array_combine($tableColumns, $values));
+            $lastId = (int)$this->connection->lastInsertId();
+            return $this->find($lastId);
         } catch (PDOException $e) {
             throw new \RuntimeException("Insert failed: " . $e->getMessage());
         }
     }
 
-    public function update(int $id, array $data): array
+    public function update(int $id, array $values): array
     {
+        if (empty($values)) {
+            throw new \InvalidArgumentException('Values cannot be empty');
+        }
+
+        $setParts = [];
+        foreach (array_keys($values) as $column) {
+            $setParts[] = "$column = :$column";
+        }
+
+        $sql = "UPDATE {$this->table} SET " . implode(', ', $setParts) . " WHERE id = :id";
+        $stmt = $this->connection->prepare($sql);
+
         try {
-            $setParts = [];
-            foreach ($data as $key => $value) {
-                $setParts[] = "$key = :$key";
-            }
-            
-            $sql = "UPDATE {$this->table} SET " . implode(', ', $setParts) . " WHERE id = :id";
-            $stmt = $this->connection->prepare($sql);
-            $data['id'] = $id;
-            $stmt->execute($data);
-            
+            $stmt->execute(array_merge($values, ['id' => $id]));
             return $this->find($id);
         } catch (PDOException $e) {
             throw new \RuntimeException("Update failed: " . $e->getMessage());
@@ -60,15 +66,8 @@ abstract class BaseModel
     {
         $stmt = $this->connection->prepare("SELECT * FROM {$this->table} WHERE id = :id");
         $stmt->execute(['id' => $id]);
-        $result = $stmt->fetch();
-        
+        $result = $stmt->fetch(PDO::FETCH_ASSOC);
         return $result ?: [];
-    }
-
-    public function findAll(): array
-    {
-        $stmt = $this->connection->query("SELECT * FROM {$this->table}");
-        return $stmt->fetchAll() ?: [];
     }
 
     public function delete(int $id): bool
@@ -78,10 +77,10 @@ abstract class BaseModel
         return $stmt->rowCount() > 0;
     }
 
-    protected function executeQuery(string $sql, array $params = []): array
+    // Дополнительный метод (не из интерфейса)
+    public function findAll(): array
     {
-        $stmt = $this->connection->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->fetchAll();
+        $stmt = $this->connection->query("SELECT * FROM {$this->table}");
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 }

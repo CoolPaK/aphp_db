@@ -13,14 +13,12 @@ class DatabaseConnection
 
     public function __construct()
     {
-        // Проверяем наличие директории для БД
-        if (!file_exists(dirname(self::$dbPath))) {
-            mkdir(dirname(self::$dbPath), 0755, true);
+        if (!extension_loaded('pdo_sqlite')) {
+            throw new \RuntimeException('PDO SQLite extension is not loaded');
         }
 
-        // Проверяем драйвер SQLite
-        if (!in_array('sqlite', PDO::getAvailableDrivers())) {
-            throw new \RuntimeException('PDO_SQLITE driver is not available');
+        if (!file_exists(dirname(self::$dbPath))) {
+            mkdir(dirname(self::$dbPath), 0755, true);
         }
 
         try {
@@ -35,10 +33,5 @@ class DatabaseConnection
     public function getConnection(): PDO
     {
         return $this->connection;
-    }
-
-    public static function getDbPath(): string
-    {
-        return self::$dbPath;
     }
 }
